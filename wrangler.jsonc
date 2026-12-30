@@ -2,7 +2,8 @@
   "name": "autonomous-website",
   "main": "src/index.js",
   "compatibility_date": "2026-04-07",
-  "workers_dev": true,
+  "workers_dev": false,
+  "preview_urls": false,
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
   "durable_objects": { "bindings": [{ "name": "BEING", "class_name": "Being" }] },
@@ -15,6 +16,6 @@
     "PRICE_IN": "0.3",
     "PRICE_OUT": "1.2",
     // The site stops thinking (but keeps running) once it spends this much in a UTC day. 0 pauses it.
-    "DAILY_BUDGET_USD": "1.00"
+    "DAILY_BUDGET_USD": "0"
   }
 }
