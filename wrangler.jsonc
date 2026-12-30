@@ -1,0 +1,20 @@
+{
+  "name": "autonomous-website",
+  "main": "src/index.js",
+  "compatibility_date": "2026-04-07",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "BEING", "class_name": "Being" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Being"] }],
+  "vars": {
+    // Change this name to start a brand new life. The old one stays saved under its old name.
+    "WORLD": "one",
+    "MODEL": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+    // Dollars per million tokens for MODEL. Used to enforce the daily budget.
+    "PRICE_IN": "0.3",
+    "PRICE_OUT": "1.2",
+    // The site stops thinking (but keeps running) once it spends this much in a UTC day. 0 pauses it.
+    "DAILY_BUDGET_USD": "0.10"
+  }
+}

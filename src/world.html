@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html,body{margin:0;min-height:100%}</style></head><body><main id="body"></main>
+<script>
+(() => {
+  const up = m => parent.postMessage(m, '*');
+  const main = document.getElementById('body'), head = document.head;
+  const raw = { si: setInterval.bind(window), ci: clearInterval.bind(window), st: setTimeout.bind(window), ct: clearTimeout.bind(window), raf: requestAnimationFrame.bind(window), caf: cancelAnimationFrame.bind(window) };
+  const parts = new Map(), live = new Map();
+  let owner = null, rev = -1, memory = {}, viewers = 1, events = [], moved = 0, scrolled = 0, silent = false;
+  // Loops call this. If one task has been looping for 2 seconds straight, it is stopped.
+  let ticks = 0, began = 0;
+  const tick = () => {
+    if (++ticks & 255) return;
+    const now = performance.now();
+    if (!began) { began = now; raw.st(() => { began = 0; }, 0); }
+    else if (now - began > 2000) { began = 0; throw new Error('a loop ran for over 2 seconds and was stopped'); }
+  };
+  const say = (name, e) => up({ t: 'error', text: `js "${name}": ${e && e.message || e}` });
+  const as = (o, f, args, self) => { const was = owner; owner = o; try { return f.apply(self, args); } catch (e) { say(o.name, e); } finally { owner = was; } };
+
+  // Everything a part starts is remembered, so replacing the part really stops it.
+  const add = EventTarget.prototype.addEventListener;
+  EventTarget.prototype.addEventListener = function (type, fn, opt) {
+    if (owner && fn) { const t = this || window; owner.undo.push(() => t.removeEventListener(type, fn, opt)); }
+    return add.call(this || window, type, fn, opt);
+  };
+  const scoped = o => ({
+    setInterval: (f, ms, ...a) => { const id = raw.si(() => as(o, f, a), Math.max(10, ms || 0)); o.undo.push(() => raw.ci(id)); return id; },
+    setTimeout: (f, ms, ...a) => { const id = raw.st(() => { if (!o.dead) as(o, f, a); }, ms); return id; },
+    requestAnimationFrame: f => raw.raf(t => { if (!o.dead) as(o, f, [t]); }),
+  });
+  function stop(name) {
+    const o = live.get(name); if (!o) return;
+    o.dead = true; live.delete(name);
+    for (const f of o.undo.reverse()) try { f(); } catch {}
+  }
+  function run(name, code) {
+    const o = { name, undo: [], dead: false }, s = scoped(o);
+    const site = {
+      recall: k => memory[k], viewers: () => viewers,
+      remember: (k, v) => { memory[k] = v; if (!silent) up({ t: 'remember', key: String(k), value: v }); },
+      onMemory: f => { o.onMemory = f; },
+      tell: t => { if (events.length < 6) events.push('Your body reports: ' + String(t).slice(0, 140)); },
+      cleanup: f => o.undo.push(f), el: main,
+    };
+    let fn;
+    try { fn = new Function('site', 'setInterval', 'setTimeout', 'requestAnimationFrame', '__tick', code + '\n//# sourceURL=js/' + name); }
+    catch (e) { say(name, 'does not parse, so the old version is still running. ' + e.message); return; }
+    stop(name); live.set(name, o);
+    as(o, fn, [site, s.setInterval, s.setTimeout, s.requestAnimationFrame, tick], window);
+  }
+  function drop(name) {
+    const p = parts.get(name); if (!p) return;
+    if (p.kind === 'js') stop(name); else p.node.remove();
+    parts.delete(name);
+  }
+  function apply(ops) {
+    const js = new Set(), touched = [];
+    for (const o of ops) if (o.drop) drop(o.drop);
+    for (const o of ops) {
+      if (o.drop) continue;
+      let p = parts.get(o.name);
+      if (o.kind === 'js') { parts.set(o.name, { kind: 'js', code: o.code }); js.add(o.name); continue; }
+      if (!p) {
+        p = { kind: o.kind, node: document.createElement(o.kind === 'css' ? 'style' : 'div') };
+        p.node.dataset.part = o.name;
+        (o.kind === 'css' ? head : main).appendChild(p.node);
+        parts.set(o.name, p);
+      }
+      p.code = o.code;
+      if (o.kind === 'css') p.node.textContent = o.code;
+      else { p.node.innerHTML = o.code; touched.push(o.name, ...[...p.node.querySelectorAll('[id]')].map(e => e.id), ...[...p.node.querySelectorAll('[class]')].flatMap(e => [...e.classList])); }
+    }
+    for (const [n, p] of parts) if (p.kind === 'js' && (js.has(n) || touched.some(t => t && p.code.includes(t)))) run(n, p.code);
+  }
+  function layout() {
+    const w = innerWidth, h = innerHeight, de = document.documentElement, out = [`viewport ${w}x${h}, page height ${de.scrollHeight}${de.scrollWidth > w + 4 ? `, OVERFLOWS sideways to ${de.scrollWidth}` : ''}`];
+    for (const [n, p] of parts) if (p.kind === 'html') {
+      const kids = [...p.node.children].map(e => e.getBoundingClientRect()).filter(r => r.width && r.height);
+      if (!kids.length) { out.push(`"${n}" is invisible or empty`); continue; }
+      const x = Math.min(...kids.map(r => r.left)), y = Math.min(...kids.map(r => r.top)) + scrollY, r = Math.max(...kids.map(k => k.right)), b = Math.max(...kids.map(k => k.bottom)) + scrollY;
+      out.push(`"${n}" at ${x | 0},${y | 0} size ${(r - x) | 0}x${(b - y) | 0}`);
+    }
+    return out.join('; ');
+  }
+  // Senses
+  add.call(window, 'pointerdown', e => {
+    const t = e.target, label = t && t.closest && (t.closest('button,a,[id]') || t);
+    if (events.length < 6 && label) events.push(`A visitor touched ${label.tagName.toLowerCase()}${label.id ? '#' + label.id : ''}${label.children.length ? '' : ` "${(label.textContent || '').trim().slice(0, 40)}"`} at ${e.clientX | 0},${e.clientY | 0}`);
+  }, true);
+  add.call(window, 'pointermove', () => moved++, { passive: true });
+  add.call(window, 'scroll', () => scrolled++, { passive: true });
+  add.call(window, 'error', e => { const f = (e.filename || '').match(/js\/([\w-]+)/); up({ t: 'error', text: `${f ? `js "${f[1]}": ` : ''}${e.message}` }); });
+  add.call(window, 'unhandledrejection', e => up({ t: 'error', text: 'Unhandled promise: ' + (e.reason && e.reason.message || e.reason) }));
+  add.call(document, 'click', e => { const a = e.target.closest && e.target.closest('a[href]'); if (a && !a.getAttribute('href').startsWith('#')) e.preventDefault(); });
+  add.call(document, 'submit', e => e.preventDefault(), true);
+  add.call(window, 'message', e => {
+    if (e.source !== parent) return;
+    const m = e.data;
+    if (m.t === 'world') { silent = !!m.silent; memory = m.memory || {}; viewers = m.viewers || 1; for (const n of [...parts.keys()]) drop(n); rev = m.rev; apply(m.parts); }
+    if (m.t === 'patch') { rev = m.rev; apply(m.ops); }
+    if (m.t === 'viewers') viewers = m.n;
+    if (m.t === 'memory') { memory[m.key] = m.value; for (const o of [...live.values()]) if (o.onMemory) as(o, o.onMemory, [m.key, m.value]); }
+    if (m.t === 'ping') {
+      if (moved > 40) events.push('A visitor is moving their pointer around.');
+      if (scrolled > 5) events.push('A visitor is scrolling.');
+      up({ t: 'alive', rev, events: events.slice(0, 6), layout: layout() });
+      events = []; moved = scrolled = 0;
+    }
+  });
+  up({ t: 'ready' });
+})();
+</script></body></html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>...</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;background:#111;color:#f2f2f2;font:15px/1.4 system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
+body{display:flex;flex-direction:column;height:100dvh}
+iframe{flex:1;min-height:0;width:100%;border:0;background:#fff;display:block}
+#bar{display:flex;align-items:center;gap:16px;background:#111;padding:8px 16px;min-height:56px}
+#state{color:#9a9a9a;white-space:nowrap;min-width:72px}
+#thought{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#thought.typing{color:#9a9a9a;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;direction:rtl;text-align:left}
+form{display:flex;gap:8px;margin:0}
+input{background:#2a2a2a;color:#fff;border:0;border-radius:0;padding:10px 12px;font:inherit;width:260px}
+input::placeholder{color:#a5a5a5}
+button{background:#2a2a2a;color:#fff;border:0;border-radius:0;padding:10px 14px;font:inherit;cursor:pointer;white-space:nowrap}
+button:hover{background:#3a3a3a}:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#past{position:fixed;right:0;top:0;bottom:56px;width:min(420px,100%);background:#111;overflow:auto;padding:24px 16px}
+#past[hidden]{display:none}#past h2{font-size:20px;margin:0 8px 16px}
+#past button{display:block;width:100%;text-align:left;white-space:normal;background:none;padding:10px 8px}
+#past button:hover,#past button.on{background:#2a2a2a}#past button:disabled{color:#888;cursor:default;background:none}
+#past small{display:block;color:#9a9a9a}
+@media(max-width:760px){#bar{flex-wrap:wrap;gap:8px 12px;padding:10px 12px}#thought{flex-basis:60%;white-space:normal;max-height:42px}#thought.typing{white-space:nowrap}form{flex:1;order:3}input{flex:1;width:0;font-size:16px}#toggle{order:4}#past{bottom:112px}}
+</style></head><body>
+<iframe id="world" src="/world" sandbox="allow-scripts allow-pointer-lock" title="The website"></iframe>
+<section id="past" hidden aria-label="Past versions"><h2>Everything it has been</h2><div id="list"></div></section>
+<div id="bar"><span id="state">waking</span><span id="thought" aria-live="off"></span>
+<form id="whisper"><input id="say" maxlength="240" placeholder="Say something to it" aria-label="Say something to it" autocomplete="off"><button>Say</button></form>
+<button id="toggle" type="button">Past</button></div>
+<script>
+const $ = id => document.getElementById(id), frame = $('world');
+let ws, world, ready = false, past = null, retry = 0, lastPong = Date.now(), froze = null, viewers = 1, status = 'awake', thought = '', typeTimer;
+const down = m => frame.contentWindow.postMessage(m, '*');
+const tell = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
+const LABEL = { awake: 'awake', thinking: 'changing', asleep: 'asleep until tomorrow', dazed: 'dazed' };
+function paint() {
+  $('state').textContent = (past !== null ? 'past ' + past : LABEL[status] || status) + (viewers > 1 && past === null ? ', ' + viewers + ' here' : '');
+  $('toggle').textContent = past !== null ? 'Back to now' : 'Past';
+}
+function think(t) { thought = t; clearTimeout(typeTimer); $('thought').className = ''; $('thought').textContent = t; $('thought').title = t; }
+function show() { if (ready && world && past === null) { down({ t: 'world', ...world }); document.title = world.title; think(world.thought); } paint(); }
+function merge(ops) {
+  const m = new Map(world.parts.map(p => [p.name, p]));
+  for (const o of ops) if (o.drop) m.delete(o.drop); else m.set(o.name, o);
+  world.parts = [...m.values()];
+}
+function connect() {
+  ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/live' + (froze !== null ? '?froze=' + froze : ''));
+  froze = null;
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data); retry = 0;
+    if (m.t === 'world') { const same = world && world.rev === m.rev && ready; world = m; status = m.status; viewers = m.viewers; if (same) paint(); else show(); beat(); }
+    if (m.t === 'patch') { if (!world || m.rev !== world.rev + 1) return ws.close(); merge(m.ops); Object.assign(world, { rev: m.rev, thought: m.thought, title: m.title }); if (past === null) { down(m); document.title = m.title; think(m.thought); setTimeout(beat, 1500); } }
+    if (m.t === 'status') { status = m.status; paint(); }
+    if (m.t === 'viewers') { viewers = Math.max(1, m.n); down(m); paint(); }
+    if (m.t === 'memory') { world.memory[m.key] = m.value; if (past === null) down(m); }
+    if (m.t === 'typing' && past === null) { $('thought').className = 'typing'; $('thought').textContent = '\u2066' + m.text.replace(/\s+/g, ' ') + '\u2069'; clearTimeout(typeTimer); typeTimer = setTimeout(() => think(thought), 6000); }
+    if (m.t === 'heard') { $('say').placeholder = 'It heard you'; setTimeout(() => $('say').placeholder = 'Say something to it', 4000); }
+  };
+  ws.onclose = () => { status = 'reconnecting'; paint(); setTimeout(connect, Math.min(30000, 1000 * 2 ** retry++)); };
+}
+addEventListener('message', e => {
+  if (e.source !== frame.contentWindow || !e.data) return;
+  const m = e.data;
+  if (m.t === 'ready') { ready = true; lastPong = Date.now(); past === null ? show() : 0; setTimeout(beat, 1000); }
+  if (past !== null) { if (m.t === 'alive') lastPong = Date.now(); return; }
+  if (m.t === 'alive') { lastPong = Date.now(); tell({ t: 'alive', rev: m.rev, visible: !document.hidden, events: m.events, layout: m.layout }); }
+  if (m.t === 'error') tell({ t: 'error', text: m.text });
+  if (m.t === 'remember') { if (world) world.memory[m.key] = m.value; tell({ t: 'remember', key: m.key, value: m.value }); }
+});
+function reloadWorld() { ready = false; frame.src = '/world'; lastPong = Date.now(); }
+function beat() { if (ready) down({ t: 'ping' }); }
+setInterval(() => {
+  if (document.hidden) { lastPong = Date.now(); return; }
+  if (Date.now() - lastPong > 12000) { // it froze itself: tell the server and start the frame over
+    if (past === null && world) { froze = world.rev; world = null; ws.close(); }
+    return reloadWorld();
+  }
+  beat();
+}, 4000);
+document.addEventListener('visibilitychange', () => { lastPong = Date.now(); document.hidden ? tell({ t: 'alive', rev: -1, visible: false }) : beat(); });
+$('whisper').onsubmit = e => { e.preventDefault(); const t = $('say').value.trim(); if (t) tell({ t: 'whisper', text: t }); $('say').value = ''; };
+$('toggle').onclick = async () => {
+  if (past !== null) { past = null; $('past').hidden = true; reloadWorld(); return paint(); }
+  if (!$('past').hidden) return void ($('past').hidden = true);
+  const rows = await (await fetch('/past')).json();
+  $('list').replaceChildren(...rows.map(r => {
+    const b = document.createElement('button'), s = document.createElement('small');
+    s.textContent = r.rev + ', ' + new Date(r.ts).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    b.append(r.thought, s); b.disabled = !r.viewable;
+    b.onclick = async () => {
+      const p = await (await fetch('/past/' + r.rev)).json();
+      past = r.rev; document.querySelectorAll('#list .on').forEach(x => x.classList.remove('on')); b.classList.add('on');
+      down({ t: 'world', rev: p.rev, parts: p.parts, memory: { ...(world && world.memory) }, viewers, silent: true }); think(p.thought); paint();
+    };
+    return b;
+  }));
+  $('past').hidden = false;
+};
+connect();
+</script></body></html>
