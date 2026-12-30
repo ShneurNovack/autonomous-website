@@ -170,9 +170,12 @@ export class Being extends DurableObject {
     this.setStatus('thinking');
     const cur = this.current();
     const take = k => { const v = this[k]; this[k] = []; return v; };
+    // Count wakings spent blank, so it knows when patching is not working.
+    const blank = this.layout.includes('ALMOST EVERYTHING IS THE SAME SHADE') ? (this.get('blank') ?? 0) + 1 : 0;
+    this.set('blank', blank);
     const input = { events: take('events'), whispers: take('whispers'), problems: take('problems'), looks: take('looks') };
     const prompt = buildPrompt({
-      ...input, rev: cur.rev, now: Date.now(), age: age(Date.now() - this.get('born')), viewers: this.watchers(), notes: this.get('notes'),
+      ...input, blank, rev: cur.rev, now: Date.now(), age: age(Date.now() - this.get('born')), viewers: this.watchers(), notes: this.get('notes'),
       thoughts: this.sql.exec('SELECT rev, thought FROM revs ORDER BY rev DESC LIMIT 12').toArray().reverse(),
       parts: cur.parts, layout: this.layout, memory: this.sql.exec('SELECT k FROM memory').toArray().map(r => r.k),
     });

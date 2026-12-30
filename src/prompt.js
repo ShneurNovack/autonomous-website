@@ -78,6 +78,8 @@ export function buildPrompt(s) {
   if (s.problems.length) out.push(`THINGS THAT WENT WRONG (fix these):\n${s.problems.map(p => '- ' + p).join('\n')}`);
   if (s.events.length) out.push(`WHAT HAPPENED SINCE YOU LAST WOKE:\n${s.events.map(e => '- ' + e).join('\n')}`);
   if (s.whispers.length) out.push(`VISITORS WHISPERED:\n${s.whispers.map(w => '- ' + JSON.stringify(w)).join('\n')}`);
-  out.push(`IMPULSE: ${IMPULSES[Math.floor(Math.random() * IMPULSES.length)]}`);
+  out.push(s.blank >= 3
+    ? `STOP PATCHING. Visitors have been looking at a blank screen for ${s.blank} wakings and your fixes are not working. In this reply, drop every html, css and js part you have and become something completely different: a new idea, a bright background, big shapes in strong contrasting colours that fill the screen and move. Write simple code you are sure of. Replace your notes too.`
+    : `IMPULSE: ${IMPULSES[Math.floor(Math.random() * IMPULSES.length)]}`);
   return out.join('\n\n');
 }

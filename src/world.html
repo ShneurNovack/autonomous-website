@@ -3,7 +3,11 @@
 <style>html,body{margin:0;min-height:100%}</style></head><body><main id="body"></main>
 <script>
 (() => {
-  const up = m => parent.postMessage(m, '*');
+  const told = new Map();
+  const up = m => {
+    if (m.t === 'error') { const n = performance.now(); if (n - (told.get(m.text) ?? -1e9) < 8000) return; told.set(m.text, n); }
+    parent.postMessage(m, '*');
+  };
   const main = document.getElementById('body'), head = document.head;
   const raw = { si: setInterval.bind(window), ci: clearInterval.bind(window), st: setTimeout.bind(window), ct: clearTimeout.bind(window), raf: requestAnimationFrame.bind(window), caf: cancelAnimationFrame.bind(window) };
   const parts = new Map(), live = new Map();
