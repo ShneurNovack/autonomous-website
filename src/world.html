@@ -74,6 +74,27 @@
     }
     for (const [n, p] of parts) if (p.kind === 'js' && (js.has(n) || touched.some(t => t && p.code.includes(t)))) run(n, p.code);
   }
+  // Eyes: shrink the largest visible canvas to a tiny grid of brightness digits.
+  const eye = document.createElement('canvas'); eye.width = 20; eye.height = 10;
+  const lens = eye.getContext('2d', { willReadFrequently: true });
+  function look() {
+    let best = null, area = 0;
+    for (const c of document.querySelectorAll('canvas')) {
+      const r = c.getBoundingClientRect(), a = Math.max(0, Math.min(innerWidth, r.right) - Math.max(0, r.left)) * Math.max(0, Math.min(innerHeight, r.bottom) - Math.max(0, r.top));
+      if (a > area && c.width && c.height) { area = a; best = c; }
+    }
+    if (!best || area < innerWidth * innerHeight * .15) return '';
+    try {
+      const st = getComputedStyle(best), up2 = getComputedStyle(document.body).backgroundColor;
+      lens.globalAlpha = 1; lens.fillStyle = '#fff'; lens.fillRect(0, 0, 20, 10); lens.fillStyle = up2; lens.fillRect(0, 0, 20, 10);
+      if (st.backgroundColor) { lens.fillStyle = st.backgroundColor; lens.fillRect(0, 0, 20, 10); }
+      lens.globalAlpha = Number(st.opacity); lens.drawImage(best, 0, 0, 20, 10);
+      const d = lens.getImageData(0, 0, 20, 10).data, rows = []; let lo = 255, hi = 0;
+      for (let y = 0; y < 10; y++) { let row = ''; for (let x = 0; x < 20; x++) { const i = (y * 20 + x) * 4, l = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11; lo = Math.min(lo, l); hi = Math.max(hi, l); row += Math.min(9, l / 25.6 | 0); } rows.push(row); }
+      const gl = lo === hi ? ' (if this is WebGL the reading may be wrong)' : '';
+      return `. YOUR EYES, brightness of your main canvas from 0 black to 9 white, top row first: ${rows.join(' ')}.` + (hi - lo < 28 ? ` ALMOST EVERYTHING IS THE SAME SHADE (${lo | 0} to ${hi | 0} of 255), so visitors see a blank ${hi < 60 ? 'black' : 'flat'} screen. Fix this first${gl}.` : '');
+    } catch { return ''; }
+  }
   function layout() {
     const w = innerWidth, h = innerHeight, de = document.documentElement, out = [`viewport ${w}x${h}, page height ${de.scrollHeight}${de.scrollWidth > w + 4 ? `, OVERFLOWS sideways to ${de.scrollWidth}` : ''}`];
     for (const [n, p] of parts) if (p.kind === 'html') {
@@ -82,7 +103,7 @@
       const x = Math.min(...kids.map(r => r.left)), y = Math.min(...kids.map(r => r.top)) + scrollY, r = Math.max(...kids.map(k => k.right)), b = Math.max(...kids.map(k => k.bottom)) + scrollY;
       out.push(`"${n}" at ${x | 0},${y | 0} size ${(r - x) | 0}x${(b - y) | 0}`);
     }
-    return out.join('; ');
+    return out.join('; ') + look();
   }
   // Senses
   add.call(window, 'pointerdown', e => {
