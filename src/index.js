@@ -205,7 +205,8 @@ export class Being extends DurableObject {
     const charge = () => {
       const tin = usage?.prompt_tokens ?? Math.ceil((SYSTEM.length + prompt.length) / 3.5);
       const tout = usage?.completion_tokens ?? Math.ceil((text.length + reasoned) / 3.5);
-      const usd = (tin * Number(this.env.PRICE_IN) + tout * Number(this.env.PRICE_OUT)) / 1e6;
+      // Cloudflare reports the exact cost in neurons ($0.011 per 1,000). Token prices are the fallback.
+      const usd = usage?.neurons && usage.completion_tokens > 20 && usage.neurons > tout / 100 ? usage.neurons * 0.000011 : (tin * Number(this.env.PRICE_IN) + tout * Number(this.env.PRICE_OUT)) / 1e6;
       this.set('spend', { day: today(), usd: this.spent() + usd });
       console.log(JSON.stringify({ tin, tout, usd, spentToday: this.spent() }));
     };
@@ -216,7 +217,7 @@ export class Being extends DurableObject {
         for (const l of lines) {
           if (!l.startsWith('data:') || l.includes('[DONE]')) continue;
           let d; try { d = JSON.parse(l.slice(5)); } catch { continue; }
-          if (d.usage) usage = d.usage;
+          if (d.usage && (d.usage.completion_tokens || 0) >= (usage?.completion_tokens || 0)) usage = d.usage;
           const c = d.choices?.[0]?.delta;
           reasoned += (c?.reasoning_content || c?.reasoning || '').length;
           text += c?.content ?? (d.choices ? '' : d.response ?? '');
@@ -229,8 +230,8 @@ export class Being extends DurableObject {
     return text;
   }
 }
-// Quick instincts rather than long deliberation.
-const MODEL_OPTIONS = { reasoning_effort: 'low' };
+// Instinct only. With reasoning on, the model can spend its whole reply deliberating and never act.
+const MODEL_OPTIONS = { reasoning_effort: 'none', chat_template_kwargs: { enable_thinking: false, thinking: false } };
 
 const page = (body, csp) => new Response(body, { headers: { 'content-type': 'text/html;charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': csp } });
 
